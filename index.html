@@ -883,7 +883,8 @@ let modoNube = false;
 let renderPendiente = false;
 
 function normCliente(s){ return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s+/g,' ').trim(); }
-function actualizarAlcanceSet(){ ALCANCE_SET = new Set((ALCANCE.clientes||[]).map(normCliente)); }
+let ALCANCE_NODUM = [];   // clientes que añade la sincronización con Nodum (documento _alcance_nodum)
+function actualizarAlcanceSet(){ ALCANCE_SET = new Set([...(ALCANCE.clientes||[]),...ALCANCE_NODUM].map(normCliente)); }
 function enAlcance(nombreCliente){ return ALCANCE_SET.has(normCliente(nombreCliente)); }
 actualizarAlcanceSet();
 
@@ -1077,15 +1078,16 @@ function iniciar(){
       db.collection(COLECCION_OP).onSnapshot(snap=>{
         const ordenes={}; let meta=null, alcanceDoc=null;
         snap.forEach(doc=>{
-          if(doc.id==='__meta__') meta=doc.data();
-          else if(doc.id==='__alcance__') alcanceDoc=doc.data();
+          if(doc.id==='_meta') meta=doc.data();
+          else if(doc.id==='_alcance') alcanceDoc=doc.data();
+          else if(doc.id==='_alcance_nodum'){ ALCANCE_NODUM=doc.data().clientes||[]; actualizarAlcanceSet(); }
           else ordenes[doc.id]=doc.data();
         });
         DB.ordenes=ordenes;
         if(meta) DB.ultimaCarga=meta.ultimaCarga||null;
         if(alcanceDoc){ ALCANCE=alcanceDoc; actualizarAlcanceSet(); alcanceListo=true; }
         else if(!alcanceListo && Object.keys(ordenes).length===0){
-          db.collection(COLECCION_OP).doc('__alcance__').set(ALCANCE).catch(()=>{});
+          db.collection(COLECCION_OP).doc('_alcance').set(ALCANCE).catch(()=>{});
           alcanceListo=true;
         }else if(!alcanceListo){
           alcanceListo=true;
@@ -1101,7 +1103,7 @@ function iniciar(){
       db.collection(COLECCION_BUFFER).onSnapshot(snap=>{
         const amortiguadores={}; let metaBuf=null;
         snap.forEach(doc=>{
-          if(doc.id==='__meta__') metaBuf=doc.data();
+          if(doc.id==='_meta') metaBuf=doc.data();
           else amortiguadores[doc.id]=doc.data();
         });
         DB.amortiguadores=amortiguadores;
@@ -1120,7 +1122,7 @@ function iniciar(){
               inventarioSitio:0, inventarioTransito:0, transitoProduccion:0, fechaLlegada:null, proveedor:''
             });
           });
-          batch.set(db.collection(COLECCION_BUFFER).doc('__meta__'),{
+          batch.set(db.collection(COLECCION_BUFFER).doc('_meta'),{
             ultimaCargaBuffer:null, ultimaCargaSitio:null, ultimaCargaTransito:null
           });
           batch.commit().catch(()=>{});
@@ -1242,12 +1244,12 @@ function guardarOrden(op){
 }
 function guardarMeta(){
   if(modoNube){
-    db.collection(COLECCION_OP).doc('__meta__').set({ultimaCarga:DB.ultimaCarga},{merge:true}).catch(()=>{});
+    db.collection(COLECCION_OP).doc('_meta').set({ultimaCarga:DB.ultimaCarga},{merge:true}).catch(()=>{});
   }else{ guardarLocalFallback(); }
 }
 function guardarMetaBuffer(){
   if(modoNube){
-    db.collection(COLECCION_BUFFER).doc('__meta__').set({
+    db.collection(COLECCION_BUFFER).doc('_meta').set({
       ultimaCargaBuffer:DB.ultimaCargaBuffer, ultimaCargaSitio:DB.ultimaCargaSitio, ultimaCargaTransito:DB.ultimaCargaTransito
     },{merge:true}).catch(()=>{});
   }else{ guardarLocalFallback(); }
@@ -1263,7 +1265,7 @@ async function guardarBufferLote(claves){
 }
 function guardarAlcance(){
   if(modoNube){
-    db.collection(COLECCION_OP).doc('__alcance__').set(ALCANCE)
+    db.collection(COLECCION_OP).doc('_alcance').set(ALCANCE)
       .catch(e=>toast('No se pudo guardar la lista de clientes: '+e.message));
   }else{ guardarLocalFallback(); }
 }
@@ -2166,7 +2168,7 @@ function render(){
   const hoy=hoyISO();
 
   document.getElementById('nombreComercial').textContent=ALCANCE.comercial||'—';
-  document.getElementById('totalAlcance').textContent=(ALCANCE.clientes||[]).length;
+  document.getElementById('totalAlcance').textContent=ALCANCE_SET.size;
   document.getElementById('countPrincipal').textContent=activas.length;
   document.getElementById('countEntregadas').textContent=entregadas.length;
   document.getElementById('selloDatos').textContent=textoSello(DB.ultimaCarga,DB.ordenes);
